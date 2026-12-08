@@ -147,7 +147,7 @@ public class GoogleCloudStorageClientSettingsTests extends OpenSearchTestCase {
         assertFalse(gcsWithHttpProxyWithoutUserPwd.proxySettings().authenticated());
 
         final GoogleCloudStorageClientSettings gcsWithHttpProxyWithUserPwd = proxyGoogleCloudStorageClientSettings(
-            new ProxySettings(Proxy.Type.HTTP, InetAddress.getByName("127.0.0.10"), port, userName, password)
+            new ProxySettings(Proxy.Type.HTTP, InetAddress.getByName("127.0.0.10"), port, userName, password.toCharArray())
         );
 
         assertEquals(Proxy.Type.HTTP, gcsWithHttpProxyWithoutUserPwd.proxySettings().type());
@@ -178,7 +178,7 @@ public class GoogleCloudStorageClientSettingsTests extends OpenSearchTestCase {
         assertNull(gcsWithHttpProxyWithoutUserPwd.proxySettings().password());
 
         final GoogleCloudStorageClientSettings gcsWithHttpProxyWithUserPwd = proxyGoogleCloudStorageClientSettings(
-            new ProxySettings(Proxy.Type.SOCKS, InetAddress.getByName("127.0.0.10"), port, userName, password)
+            new ProxySettings(Proxy.Type.SOCKS, InetAddress.getByName("127.0.0.10"), port, userName, password.toCharArray())
         );
 
         assertEquals(Proxy.Type.SOCKS, gcsWithHttpProxyWithoutUserPwd.proxySettings().type());

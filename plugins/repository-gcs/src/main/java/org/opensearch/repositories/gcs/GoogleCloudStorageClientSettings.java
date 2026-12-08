@@ -49,6 +49,7 @@ import java.net.InetAddress;
 import java.net.Proxy;
 import java.net.URI;
 import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -231,27 +232,33 @@ public record GoogleCloudStorageClientSettings(ServiceAccountCredentials credent
         final Proxy.Type proxyType = getConfigValue(settings, clientName, PROXY_TYPE_SETTING);
         final String proxyHost = getConfigValue(settings, clientName, PROXY_HOST_SETTING);
         final int proxyPort = getConfigValue(settings, clientName, PROXY_PORT_SETTING);
-        final SecureString proxyUserName = getConfigValue(settings, clientName, PROXY_USERNAME_SETTING);
-        final SecureString proxyPassword = getConfigValue(settings, clientName, PROXY_PASSWORD_SETTING);
-        // Validate proxy settings
-        if (proxyType == Proxy.Type.DIRECT
-            && (proxyPort != 0 || Strings.hasText(proxyHost) || Strings.hasText(proxyUserName) || Strings.hasText(proxyPassword))) {
-            throw new SettingsException(
-                "Google Cloud Storage proxy port or host or username or password have been set but proxy type is not defined."
-            );
-        }
-        if (proxyType != Proxy.Type.DIRECT && (proxyPort == 0 || Strings.isEmpty(proxyHost))) {
-            throw new SettingsException("Google Cloud Storage proxy type has been set but proxy host or port is not defined.");
-        }
-        if (proxyType == Proxy.Type.DIRECT) {
-            return ProxySettings.NO_PROXY_SETTINGS;
-        }
+        try (
+            final SecureString proxyUserName = getConfigValue(settings, clientName, PROXY_USERNAME_SETTING);
+            final SecureString proxyPassword = getConfigValue(settings, clientName, PROXY_PASSWORD_SETTING)
+        ) {
+            // Validate proxy settings
+            if (proxyType == Proxy.Type.DIRECT
+                && (proxyPort != 0 || Strings.hasText(proxyHost) || Strings.hasText(proxyUserName) || Strings.hasText(proxyPassword))) {
+                throw new SettingsException(
+                    "Google Cloud Storage proxy port or host or username or password have been set but proxy type is not defined."
+                );
+            }
+            if (proxyType != Proxy.Type.DIRECT && (proxyPort == 0 || Strings.isEmpty(proxyHost))) {
+                throw new SettingsException("Google Cloud Storage proxy type has been set but proxy host or port is not defined.");
+            }
+            if (proxyType == Proxy.Type.DIRECT) {
+                return ProxySettings.NO_PROXY_SETTINGS;
+            }
 
-        try {
-            final InetAddress proxyHostAddress = InetAddress.getByName(proxyHost);
-            return new ProxySettings(proxyType, proxyHostAddress, proxyPort, proxyUserName.toString(), proxyPassword.toString());
-        } catch (final UnknownHostException e) {
-            throw new SettingsException("Google Cloud Storage proxy host is unknown.", e);
+            try {
+                final InetAddress proxyHostAddress = InetAddress.getByName(proxyHost);
+                final var password = !proxyPassword.isEmpty()
+                    ? Arrays.copyOf(proxyPassword.getChars(), proxyPassword.length())
+                    : new char[0];
+                return new ProxySettings(proxyType, proxyHostAddress, proxyPort, proxyUserName.toString(), password);
+            } catch (final UnknownHostException e) {
+                throw new SettingsException("Google Cloud Storage proxy host is unknown.", e);
+            }
         }
     }
 

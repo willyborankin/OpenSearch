@@ -46,6 +46,7 @@ import com.google.cloud.storage.StorageOptions;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.apache.logging.log4j.message.ParameterizedMessage;
+import org.opensearch.common.SuppressForbidden;
 import org.opensearch.common.collect.MapBuilder;
 import org.opensearch.common.crypto.FipsApprovedOnlyMode;
 import org.opensearch.common.unit.TimeValue;
@@ -63,6 +64,7 @@ import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.util.Enumeration;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 import static java.util.Collections.emptyMap;
 
@@ -71,6 +73,25 @@ public class GoogleCloudStorageService {
     private static final Logger logger = LogManager.getLogger(GoogleCloudStorageService.class);
 
     private volatile Map<String, GoogleCloudStorageClientSettings> clientSettings = emptyMap();
+
+    static final class ProxyAuthenticator extends Authenticator {
+
+        private final Map<String, ProxySettings> proxySettingsMap;
+
+        private ProxyAuthenticator(final Map<String, ProxySettings> proxySettingsMap) {
+            this.proxySettingsMap = proxySettingsMap;
+        }
+
+        @Override
+        protected PasswordAuthentication getPasswordAuthentication() {
+            if (getRequestorType() != RequestorType.PROXY) {
+                return null;
+            }
+            final var proxySettingsKey = getRequestingHost() + ":" + getRequestingPort();
+            final var proxySettings = proxySettingsMap.get(proxySettingsKey);
+            return proxySettings != null ? new PasswordAuthentication(proxySettings.username(), proxySettings.password()) : null;
+        }
+    }
 
     /**
      * Dictionary of client instances. Client instances are built lazily from the
@@ -96,9 +117,23 @@ public class GoogleCloudStorageService {
      *
      * @param clientsSettings the new settings used for building clients for subsequent requests
      */
+    @SuppressForbidden(reason = "This method is called during the reload security settings REST call and node bootup, where using java.net.InetSocketAddress#getHostName is acceptable.")
     public synchronized void refreshAndClearCache(Map<String, GoogleCloudStorageClientSettings> clientsSettings) {
         this.clientCache = emptyMap();
         this.clientSettings = MapBuilder.newMapBuilder(clientsSettings).immutableMap();
+        final var authProxySettingsMap = this.clientSettings.values()
+            .stream()
+            .map(GoogleCloudStorageClientSettings::proxySettings)
+            .filter(proxySettings -> proxySettings != ProxySettings.NO_PROXY_SETTINGS && proxySettings.authenticated())
+            .collect(
+                Collectors.toMap(
+                    proxySettings -> proxySettings.host().getHostName() + ":" + proxySettings.port(),
+                    proxySettings -> proxySettings
+                )
+            );
+        if (!authProxySettingsMap.isEmpty()) {
+            Authenticator.setDefault(new ProxyAuthenticator(authProxySettingsMap));
+        }
     }
 
     /**
@@ -194,19 +229,10 @@ public class GoogleCloudStorageService {
         return AccessController.doPrivilegedChecked(() -> {
             try {
                 final NetHttpTransport.Builder builder = new NetHttpTransport.Builder();
+                final ProxySettings proxySettings = clientSettings.proxySettings();
                 final TruststoreSettings truststoreSettings = clientSettings.truststoreSettings();
                 builder.trustCertificates(loadTrustStore(truststoreSettings));
-
-                final ProxySettings proxySettings = clientSettings.proxySettings();
                 if (proxySettings != ProxySettings.NO_PROXY_SETTINGS) {
-                    if (proxySettings.authenticated()) {
-                        Authenticator.setDefault(new Authenticator() {
-                            @Override
-                            protected PasswordAuthentication getPasswordAuthentication() {
-                                return new PasswordAuthentication(proxySettings.username(), proxySettings.password().toCharArray());
-                            }
-                        });
-                    }
                     builder.setProxy(new Proxy(proxySettings.type(), proxySettings.socketAddress()));
                 }
                 return builder.build();

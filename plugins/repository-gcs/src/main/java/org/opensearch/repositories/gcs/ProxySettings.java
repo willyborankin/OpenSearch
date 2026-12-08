@@ -14,12 +14,16 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Proxy;
 
-public record ProxySettings(Proxy.Type type, InetAddress host, int port, String username, String password) {
+public record ProxySettings(Proxy.Type type, InetAddress host, int port, String username, char[] password) {
 
     public static final ProxySettings NO_PROXY_SETTINGS = new ProxySettings(Proxy.Type.DIRECT, null, -1, null, null);
 
     public boolean authenticated() {
-        return Strings.isNullOrEmpty(username) == false && Strings.isNullOrEmpty(password) == false;
+        return Strings.isNullOrEmpty(username) == false && hasPassword();
+    }
+
+    private boolean hasPassword() {
+        return password != null && password.length > 0;
     }
 
     public InetSocketAddress socketAddress() {
@@ -38,7 +42,7 @@ public record ProxySettings(Proxy.Type type, InetAddress host, int port, String 
             + ", username="
             + (Strings.hasText(username) ? "****" : null)
             + ", password="
-            + (Strings.hasText(password) ? "****" : null)
+            + (hasPassword() ? "****" : null)
             + "]";
     }
 }
